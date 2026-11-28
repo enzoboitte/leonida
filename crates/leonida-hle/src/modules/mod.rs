@@ -11,7 +11,7 @@
 //! `file` (package paths), `thread` (TLS callbacks for title threads),
 //! `xaudio2`, `xstore` stubs.
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod apu;
 pub mod audio;
 pub mod d3d12x;
@@ -64,7 +64,7 @@ pub(crate) fn all() -> Vec<HleModule> {
         dsp::module(),
         xg::module(),
     ];
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     all.push(apu::module());
     #[cfg(windows)]
     all.push(media::module());

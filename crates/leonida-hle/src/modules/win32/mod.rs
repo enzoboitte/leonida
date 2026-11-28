@@ -20,7 +20,7 @@ pub mod more;
 pub mod net;
 mod pool;
 mod stdio;
-mod sync;
+pub(crate) mod sync;
 mod system;
 mod thread;
 pub mod xmem;

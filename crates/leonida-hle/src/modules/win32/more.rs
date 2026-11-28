@@ -494,8 +494,7 @@ pub extern "win64" fn DispatchMessageA(_: *const c_void) -> isize {
 }
 
 // Areas not ported to macOS yet answer as a console without them.
-// shortcut: Media Foundation (movies), DirectStorage and the audio
-// processor (xapu) are Windows-only modules so far.
+// shortcut: Media Foundation (movies) is a Windows-only module so far.
 
 #[allow(non_snake_case)]
 pub extern "win64" fn MFStartup(_: u32, _: u32) -> i32 {
@@ -537,19 +536,6 @@ pub fn modules() -> Vec<HleModule> {
                 stub("MFCreateSourceResolver"),
                 stub("MFCreateSourceReaderFromMediaSource"),
             ],
-        },
-        HleModule {
-            name: "audio processor",
-            dlls: &["xapu.dll"],
-            exports: [
-                "XApuConnect",
-                "XApuDisconnect",
-                "XApuEnqueueCommand",
-                "XApuDequeueResult",
-                "XApuGetResultCount",
-            ]
-            .map(stub)
-            .to_vec(),
         },
         HleModule {
             name: "window and crypto",

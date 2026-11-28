@@ -34,7 +34,16 @@ to 16 frames, and with `LEONIDA_SKIP_BREAKPOINTS` and `LEONIDA_TRACE_IMPORTS` pr
 registers and the last imports at a skipped breakpoint. Opening a file logs its host path at
 debug level.
 
-## Still open
+## The next two stops, and their causes
 
-The next `int3` is a pool's out-of-memory handler: the pool gets its buffer later in start-up
-than the read that uses it. The cause is not known yet.
+- A pool's out-of-memory check (`int3` in the title's handler): the title names in-memory
+  files `memory:$<pointer>,<size>,<flags>:<name>` and reads the pointer back with
+  `sscanf("%p")`. Our `sscanf` had no `%p`, so it read nothing, the file was not found and
+  loading fell back to a path that allocates from a pool not set up yet. `scan` now reads
+  `%p` (64-bit hex) and a `0x` prefix for `%x`, as MSVC does.
+- An audio start-up check: `xapu.dll` (the Opus decoder) was a stub returning `E_NOTIMPL`
+  on macOS. `modules/apu.rs` now builds there too, with our own events.
+
+After both, the title loads its archives, signs in the offline user and presents frames
+(32 in one run, nothing drawn yet: the Metal back end does not draw). It stops next on a
+null read in its own code; not looked at yet.
