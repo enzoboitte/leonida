@@ -305,6 +305,7 @@ fn open(path: Option<String>, access: u32, disposition: u32, flags: u32) -> usiz
     let read = access & (GENERIC_READ | GENERIC_ALL | FILE_READ_DATA) != 0;
     let write = access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA) != 0;
     let existed = host.exists();
+    tracing::debug!(path = %host.display(), existed, write, "file open");
     let mut o = std::fs::OpenOptions::new();
     // Metadata-only opens (attributes, directories) read.
     o.read(read || !write).write(write);

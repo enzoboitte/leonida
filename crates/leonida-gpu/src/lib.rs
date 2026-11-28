@@ -26,6 +26,8 @@
 #[cfg(target_os = "macos")]
 pub mod metal;
 #[cfg(target_os = "macos")]
+pub mod metal_ir;
+#[cfg(target_os = "macos")]
 pub mod metal_window;
 pub mod adapter;
 #[cfg(all(windows, feature = "diagnostics"))]
@@ -81,6 +83,7 @@ mod queue2;
 mod readback;
 pub mod resource;
 pub mod root;
+pub mod root_format;
 #[cfg(windows)]
 mod sampler;
 #[cfg(windows)]
