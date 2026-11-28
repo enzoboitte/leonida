@@ -92,6 +92,16 @@ struct Port {
     ready: Condvar,
 }
 
+/// Starts `f` on a thread that can run title callbacks. On macOS that is a
+/// title thread from the loader, with the TEB and TLS title code reads; a host
+/// thread there has neither. On Windows the host thread already has both.
+fn spawn(f: impl FnOnce() + Send + 'static) {
+    #[cfg(target_os = "macos")]
+    super::win32::pool::spawn(Box::new(f));
+    #[cfg(not(target_os = "macos"))]
+    drop(std::thread::spawn(f));
+}
+
 impl Port {
     fn new(mode: Mode) -> Arc<Port> {
         let port = Arc::new(Port {
@@ -103,7 +113,7 @@ impl Port {
             // The worker ends once it holds the last reference (every queue
             // using the port is closed) and nothing is left to run.
             let worker = port.clone();
-            std::thread::spawn(move || {
+            spawn(move || {
                 loop {
                     match worker.take(1000, || false) {
                         Some(task) => task.run(false),
@@ -166,7 +176,7 @@ impl Pool {
         let mut state = lock(&self.state);
         state.0.push_back(task);
         if state.0.len() > state.1 {
-            std::thread::spawn(move || self.work());
+            spawn(move || self.work());
         } else {
             self.ready.notify_one();
         }
@@ -218,7 +228,7 @@ impl Queue {
             self.deliver(port, task);
         } else {
             let queue = self.clone();
-            std::thread::spawn(move || {
+            spawn(move || {
                 std::thread::sleep(Duration::from_millis(delay_ms.into()));
                 queue.deliver(port, task);
             });
@@ -773,7 +783,7 @@ pub fn pending_with(
                 // SAFETY: as above; cleanup waits for completion.
                 let work = unsafe { &*state }.lock().unwrap_or_else(|e| e.into_inner()).0.take();
                 let (block, state) = (data.block as usize, state as usize);
-                std::thread::spawn(move || {
+                spawn(move || {
                     let result = work.map_or(Err(E_ABORT), |work| work());
                     let (hr, len) = match &result {
                         Ok(bytes) => (S_OK, bytes.len()),

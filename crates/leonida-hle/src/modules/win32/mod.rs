@@ -18,7 +18,7 @@ mod memory;
 mod misc;
 pub mod more;
 pub mod net;
-mod pool;
+pub(crate) mod pool;
 mod stdio;
 pub(crate) mod sync;
 mod system;
