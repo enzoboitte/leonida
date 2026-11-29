@@ -1327,8 +1327,16 @@ extern "win64" fn clear_rtv(
             list.list.ClearRenderTargetView(rtv, color, rects);
         }
     }
-    #[cfg(not(windows))]
-    let _ = (this, handle, color, count, rects);
+    #[cfg(target_os = "macos")]
+    {
+        // shortcut: a clear of rectangles clears the whole view; honour
+        // `rects` when a pass is seen clearing part of a target.
+        let _ = (this, count, rects);
+        // SAFETY: the title passes four floats (null is tolerated).
+        if let Some(color) = unsafe { color.as_ref() } {
+            crate::metal_present::clear(handle, *color);
+        }
+    }
 }
 
 /// `ClearDepthStencilView(handle, flags, depth, stencil, count, rects)`;

@@ -14,7 +14,7 @@ const INSTANCE: usize = 0x1;
 const FILETIME_TO_UNIX: u64 = 116_444_736_000_000_000;
 
 /// Runs `job` on a title thread.
-fn spawn(job: Box<dyn FnOnce() + Send>) {
+pub(crate) fn spawn(job: Box<dyn FnOnce() + Send>) {
     extern "win64" fn run(job: usize) -> u32 {
         // SAFETY: the Box `spawn` leaked for this thread alone.
         let job = unsafe { Box::from_raw(job as *mut Box<dyn FnOnce() + Send>) };

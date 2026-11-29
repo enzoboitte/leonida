@@ -4,15 +4,18 @@
 //! versioned form): the description is laid out as on PC, and the blob it
 //! returns works as the console's, whose two methods sit in the same slots.
 //! The console's own flags (bit 24 and up) are dropped first.
+//! Without a host `d3d12.dll` (macOS), [`crate::root_format`] writes and
+//! reads the same blobs.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
 use crate::object::{
-    self, E_INVALIDARG, E_NOTIMPL, HRESULT, Iid, Object, ROOT_SIGNATURE, Table, This, guid,
+    self, E_INVALIDARG, HRESULT, Iid, Object, ROOT_SIGNATURE, S_OK, Table, This, guid,
 };
 use crate::resource::PAGEABLE_IIDS;
+use crate::root_format::{Layout, Native, V1_0};
 
 const ROOT_SIGNATURE_IIDS: [Iid; 3] = [
     guid(
@@ -30,19 +33,19 @@ const CONSOLE_FLAGS: u32 = 0xff00_0000;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Desc {
-    parameter_count: u32,
-    parameters: *const c_void,
-    sampler_count: u32,
-    samplers: *const c_void,
-    flags: u32,
+    pub(crate) parameter_count: u32,
+    pub(crate) parameters: *const c_void,
+    pub(crate) sampler_count: u32,
+    pub(crate) samplers: *const c_void,
+    pub(crate) flags: u32,
 }
 
 /// Every version's description starts with the fields of [`Desc`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct VersionedDesc {
-    version: u32,
-    desc: Desc,
+    pub(crate) version: u32,
+    pub(crate) desc: Desc,
 }
 
 type Serialize =
@@ -104,8 +107,7 @@ pub extern "win64" fn serialize(
     };
     static FUNCTION: OnceLock<Option<usize>> = OnceLock::new();
     let Some(address) = host_export(&FUNCTION, c"D3D12SerializeRootSignature") else {
-        tracing::warn!("no host d3d12.dll to serialize root signatures");
-        return E_NOTIMPL;
+        return own_serialize(version, &without_console_flags(desc), blob, error);
     };
     // SAFETY: the export has this signature; it takes what the title passed.
     unsafe {
@@ -128,14 +130,13 @@ pub extern "win64" fn serialize_versioned(
     let Some(&desc) = (unsafe { desc.as_ref() }) else {
         return E_INVALIDARG;
     };
-    static FUNCTION: OnceLock<Option<usize>> = OnceLock::new();
-    let Some(address) = host_export(&FUNCTION, c"D3D12SerializeVersionedRootSignature") else {
-        tracing::warn!("no host d3d12.dll to serialize root signatures");
-        return E_NOTIMPL;
-    };
     let desc = VersionedDesc {
         desc: without_console_flags(desc.desc),
         ..desc
+    };
+    static FUNCTION: OnceLock<Option<usize>> = OnceLock::new();
+    let Some(address) = host_export(&FUNCTION, c"D3D12SerializeVersionedRootSignature") else {
+        return own_serialize(desc.version, &desc.desc, blob, error);
     };
     // SAFETY: the export has this signature; it takes what the title passed.
     unsafe { std::mem::transmute::<usize, SerializeVersioned>(address)(&desc, blob, error) }
@@ -159,12 +160,141 @@ pub extern "win64" fn create_deserializer(
     }
     static FUNCTION: OnceLock<Option<usize>> = OnceLock::new();
     let Some(address) = host_export(&FUNCTION, c"D3D12CreateRootSignatureDeserializer") else {
-        tracing::warn!("no host d3d12.dll to deserialize root signatures");
-        return E_NOTIMPL;
+        // SAFETY: the title passes `size` bytes.
+        let bytes = unsafe { std::slice::from_raw_parts(blob, size) };
+        let layout = match Layout::decode(bytes) {
+            Ok(layout) => layout,
+            Err(why) => {
+                tracing::warn!(%why, "root signature not read");
+                return E_INVALIDARG;
+            }
+        };
+        let object = Box::new(Deserializer {
+            object: Object::new(&DESERIALIZER),
+            v1_0: layout.native(V1_0),
+        });
+        return object::hand_out(ROOT_SIGNATURE, object, iid, &DESERIALIZER_IIDS, out.cast());
     };
     // SAFETY: the export has this signature; it takes what the title passed.
     unsafe { std::mem::transmute::<usize, Deserialize>(address)(blob, size, iid, out) }
 }
+
+/// Serializes with our own writer, for hosts without `d3d12.dll`; the
+/// blob is the same container D3D12 writes.
+fn own_serialize(
+    version: u32,
+    desc: &Desc,
+    blob: *mut *mut c_void,
+    error: *mut *mut c_void,
+) -> HRESULT {
+    if !error.is_null() {
+        // SAFETY: the title passes room for a pointer.
+        unsafe { error.write(std::ptr::null_mut()) };
+    }
+    // SAFETY: the title's description, valid for its version.
+    let layout = match unsafe { Layout::read(version, desc) } {
+        Ok(layout) => layout,
+        Err(why) => {
+            tracing::warn!(%why, "root signature not serialized");
+            return E_INVALIDARG;
+        }
+    };
+    if blob.is_null() {
+        return E_INVALIDARG;
+    }
+    let object = Box::new(Blob {
+        object: Object::new(&BLOB),
+        bytes: layout.encode(),
+    });
+    let object = Box::into_raw(object).cast::<Object>();
+    object::add_ref(object);
+    // SAFETY: checked non-null; that reference goes to the title.
+    unsafe { blob.write(object.cast()) };
+    S_OK
+}
+
+/// `ID3DBlob` holding bytes we made.
+#[repr(C)]
+struct Blob {
+    object: Object,
+    bytes: Vec<u8>,
+}
+
+const BLOB_IIDS: [Iid; 2] = [
+    IUNKNOWN,
+    guid(
+        0x8ba5fb08,
+        0x5195,
+        0x40e2,
+        [0xac, 0x58, 0x0d, 0x98, 0x9c, 0x3a, 0x01, 0x02],
+    ),
+];
+const IUNKNOWN: Iid = guid(0, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
+
+extern "win64" fn blob_query(this: This, iid: *const Iid, out: *mut This) -> HRESULT {
+    let found = object::is(iid, &BLOB_IIDS).then_some(this);
+    object::answer(ROOT_SIGNATURE, iid, found, out)
+}
+extern "win64" fn blob_release(this: This) -> u32 {
+    object::release_boxed::<Blob>(this)
+}
+extern "win64" fn blob_pointer(this: This) -> *const u8 {
+    // SAFETY: `this` is a `Blob`.
+    unsafe { &*this.cast::<Blob>() }.bytes.as_ptr()
+}
+extern "win64" fn blob_size(this: This) -> usize {
+    // SAFETY: `this` is a `Blob`.
+    unsafe { &*this.cast::<Blob>() }.bytes.len()
+}
+
+static BLOB: Table<8> = {
+    let mut f = object::missing_table::<ROOT_SIGNATURE, 8>();
+    f[0] = blob_query as *const ();
+    f[2] = blob_release as *const ();
+    f[3] = blob_pointer as *const ();
+    f[4] = blob_size as *const ();
+    Table(f)
+};
+
+/// `ID3D12RootSignatureDeserializer` over our own reading of a blob.
+#[repr(C)]
+struct Deserializer {
+    object: Object,
+    v1_0: Native,
+}
+
+const DESERIALIZER_IIDS: [Iid; 2] = [
+    IUNKNOWN,
+    guid(
+        0x34ab647b,
+        0x3cc8,
+        0x46ac,
+        [0x84, 0x1b, 0xc0, 0x96, 0x56, 0x45, 0xc0, 0x46],
+    ),
+];
+
+extern "win64" fn deserializer_query(this: This, iid: *const Iid, out: *mut This) -> HRESULT {
+    let found = object::is(iid, &DESERIALIZER_IIDS).then_some(this);
+    object::answer(ROOT_SIGNATURE, iid, found, out)
+}
+extern "win64" fn deserializer_release(this: This) -> u32 {
+    object::release_boxed::<Deserializer>(this)
+}
+fn deserializer(this: This) -> &'static Deserializer {
+    // SAFETY: `this` is a `Deserializer` the title holds a reference to.
+    unsafe { &*this.cast::<Deserializer>() }
+}
+/// `GetRootSignatureDesc`: the version 1.0 description.
+extern "win64" fn deserializer_desc(this: This) -> *const Desc {
+    &deserializer(this).v1_0.desc.desc
+}
+static DESERIALIZER: Table<8> = {
+    let mut f = object::missing_table::<ROOT_SIGNATURE, 8>();
+    f[0] = deserializer_query as *const ();
+    f[2] = deserializer_release as *const ();
+    f[3] = deserializer_desc as *const ();
+    Table(f)
+};
 
 #[repr(C)]
 struct RootSignature {
@@ -216,6 +346,54 @@ static FUNCTIONS: Table<24> = {
 mod tests {
     use super::*;
     use crate::object::{S_OK, slot};
+
+    /// Without d3d12.dll, our own blob goes through creation and our own
+    /// deserializer, console flags dropped.
+    #[cfg(not(windows))]
+    #[test]
+    fn our_serializer_stands_in_for_the_host() {
+        let mut parameter = [0u32; 8];
+        parameter[0] = 1;
+        parameter[2..5].copy_from_slice(&[0, 0, 16]);
+        let desc = VersionedDesc {
+            version: 2,
+            desc: Desc {
+                parameter_count: 1,
+                parameters: parameter.as_ptr().cast(),
+                sampler_count: 0,
+                samplers: std::ptr::null(),
+                flags: 0x0100_0001,
+            },
+        };
+        let (mut blob, mut error) = (std::ptr::null_mut(), std::ptr::null_mut());
+        assert_eq!(serialize_versioned(&desc, &mut blob, &mut error), S_OK);
+        assert!(error.is_null());
+        let blob = blob.cast_const().cast::<Object>();
+        let data = slot::<extern "win64" fn(This) -> *const u8>(blob, 0x18)(blob);
+        let size = slot::<extern "win64" fn(This) -> usize>(blob, 0x20)(blob);
+        let null = std::ptr::null();
+        let mut root = null;
+        assert_eq!(
+            create(null, 0, data, size, &ROOT_SIGNATURE_IIDS[0], &mut root),
+            S_OK
+        );
+        let mut out = std::ptr::null_mut();
+        assert_eq!(
+            create_deserializer(data, size, &DESERIALIZER_IIDS[1], &mut out),
+            S_OK
+        );
+        let reader = out.cast_const().cast::<Object>();
+        let read = slot::<extern "win64" fn(This) -> *const Desc>(reader, 0x18)(reader);
+        // SAFETY: valid while the deserializer lives.
+        let read = unsafe { &*read };
+        assert_eq!((read.parameter_count, read.flags), (1, 1));
+        // SAFETY: one version 1.0 parameter.
+        let back = unsafe { read.parameters.cast::<[u32; 8]>().read() };
+        assert_eq!((back[0], back[4]), (1, 16));
+        for o in [reader, root, blob] {
+            slot::<extern "win64" fn(This) -> u32>(o, 0x10)(o);
+        }
+    }
 
     /// One 32-bit constant at b0, serialized by the host, then created.
     #[cfg(windows)]

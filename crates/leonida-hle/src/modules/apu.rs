@@ -13,13 +13,40 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::Mutex;
 
+#[cfg(not(windows))]
+use host_events::{CloseHandle, CreateEventW, HANDLE, SetEvent};
 use opus_pure::OpusDecoder;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 
 use super::xasync::E_INVALIDARG;
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleModule, hle_export};
+
+/// Our own events where the host has no Windows ones, with the signatures
+/// `windows-sys` gives.
+#[cfg(not(windows))]
+mod host_events {
+    use crate::modules::win32::sync;
+    use std::ffi::c_void;
+
+    #[allow(clippy::upper_case_acronyms)]
+    pub type HANDLE = *mut c_void;
+
+    pub unsafe fn CreateEventW(_: *const c_void, manual: i32, set: i32, _: *const u16) -> HANDLE {
+        sync::CreateEventW(std::ptr::null(), manual, set, std::ptr::null()) as HANDLE
+    }
+
+    pub unsafe fn SetEvent(event: HANDLE) -> i32 {
+        sync::SetEvent(event as usize)
+    }
+
+    pub unsafe fn CloseHandle(handle: HANDLE) -> i32 {
+        sync::CloseHandle(handle as usize)
+    }
+}
 
 const E_NOTIMPL: HRESULT = 0x8000_4001_u32 as i32;
 const E_OUTOFMEMORY: HRESULT = 0x8007_000E_u32 as i32;

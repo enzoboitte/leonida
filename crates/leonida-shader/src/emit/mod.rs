@@ -91,6 +91,7 @@ mod diff_tests;
 mod intersect_tests;
 #[cfg(all(windows, any(test, feature = "host")))]
 pub mod host;
+pub mod stub;
 mod lower;
 mod independent;
 #[cfg(test)]
@@ -304,6 +305,11 @@ pub struct UserData {
     pub root: RootType,
     /// Dword within the parameter.
     pub dword: u32,
+}
+
+/// A DXBC container of `parts`, with the hash D3D12 checks.
+pub fn container_of(parts: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    container::build(parts)
 }
 
 /// Translates the vertex, pixel, compute or mesh program of a console

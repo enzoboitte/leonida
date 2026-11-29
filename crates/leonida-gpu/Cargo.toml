@@ -16,6 +16,16 @@ leonida-formats.workspace = true
 leonida-pipeline.workspace = true
 leonida-shader.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-metal.workspace = true
+objc2-quartz-core.workspace = true
+objc2-core-foundation.workspace = true
+objc2-app-kit.workspace = true
+dispatch2.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

@@ -164,7 +164,9 @@ pub fn locate_address(address: usize) -> String {
 /// `module+rva` for a crash report.
 fn locate(address: u64) -> String {
     match image_of(address) {
-        Some((base, _)) => format!("title+{:#x}", address - base),
+        Some((base, _)) if base == 0x1_4000_0000 => format!("title+{:#x}", address - base),
+        // Another image of the title (a DLL): its base says which.
+        Some((base, _)) => format!("title+{:#x} (image at {base:#x})", address - base),
         None => format!("{address:#x}"),
     }
 }
@@ -295,11 +297,32 @@ fn dispatch(record: &mut ExceptionRecord, ctx: &mut Context) -> ! {
     // on, to see how far the title gets past it. Each one is said.
     if record.code == STATUS_BREAKPOINT && skip_breakpoints() {
         eprintln!("Leonida Legacy: a breakpoint of the title at {} stepped over", locate(ctx.rip));
+        if std::env::var_os("LEONIDA_TRACE_IMPORTS").is_some() {
+            let r: Vec<String> = ctx.gpr.iter().map(|v| format!("{v:#x}")).collect();
+            eprintln!("  registers    rax..r15 {}", r.join(" "));
+            print_last_imports();
+        }
         forget_dispatches_below(ctx.rsp() + 1);
         ctx.rip += 1;
         restore(ctx);
     }
+    print_frames(ctx);
     unhandled(record, "no handler took it");
+}
+
+/// The title frames above `ctx`, for a crash report.
+fn print_frames(ctx: &Context) {
+    let mut c = *ctx;
+    for _ in 0..16 {
+        if image_of(c.rip).is_none() {
+            break;
+        }
+        eprintln!("  frame        {}", locate(c.rip));
+        let rsp = c.rsp();
+        if step(0, &mut c).is_none() || c.rsp() <= rsp {
+            break;
+        }
+    }
 }
 
 fn skip_breakpoints() -> bool {

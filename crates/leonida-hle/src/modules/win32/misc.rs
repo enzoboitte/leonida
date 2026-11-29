@@ -780,17 +780,6 @@ pub extern "win64" fn GetLogicalProcessorInformationEx(
     1
 }
 
-/// shortcut: no sound yet on macOS; XAudio2 cannot be made, as on a
-/// console with no audio device (`XAUDIO2_E_DEVICE_INVALIDATED`).
-#[allow(non_snake_case)]
-pub extern "win64" fn XAudio2Create(out: *mut usize, _: u32, _: u32) -> i32 {
-    if !out.is_null() {
-        // SAFETY: the title's out pointer.
-        unsafe { *out = 0 };
-    }
-    0x8896_0004_u32 as i32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1623,8 +1623,16 @@ fn present_now(this: This, planes: u32, plane_parameters: *const Plane) -> HRESU
         #[cfg(not(feature = "diagnostics"))]
         let _ = shown;
     }
-    #[cfg(not(windows))]
-    let _ = (planes, plane_parameters);
+    #[cfg(target_os = "macos")]
+    if planes > 0
+        // SAFETY: the title passes `planes` plane descriptions.
+        && let Some(plane) = unsafe { plane_parameters.as_ref() }
+        && plane.count > 0
+        && !plane.resources.is_null()
+    {
+        // SAFETY: the plane lists `count` resources.
+        crate::metal_present::present(unsafe { *plane.resources });
+    }
     S_OK
 }
 /// Diagnostics: logs a presented frame that is black after one that was

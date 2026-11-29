@@ -2280,6 +2280,14 @@ impl Resource {
     }
 }
 
+/// What Metal needs to make a resource's texture: dimension, width,
+/// height, depth or array size and format (the format a target is made in).
+#[cfg(target_os = "macos")]
+pub(crate) fn texture_shape(this: This) -> (u32, u64, u32, u16, u32) {
+    let d = resource(this).desc;
+    (d.dimension, d.width, d.height, d.depth_or_array_size, target_format(d.format))
+}
+
 fn resource<'a>(this: This) -> &'a Resource {
     // SAFETY: called from resource methods only.
     unsafe { &*this.cast::<Resource>() }

@@ -448,18 +448,27 @@ pub unsafe fn scan(input: &str, format: *const u8, wide: bool, args: &mut Args) 
             }
         };
         match conv {
-            'd' | 'i' | 'u' | 'x' | 'X' | 'o' => {
+            'd' | 'i' | 'u' | 'x' | 'X' | 'o' | 'p' => {
+                // `%p` reads a pointer in hex, as MSVC prints it (the title names
+                // in-memory files `memory:$%p,...` and reads the address back).
+                if conv == 'p' {
+                    bits = 64;
+                }
                 let radix = match conv {
-                    'x' | 'X' => 16,
+                    'x' | 'X' | 'p' => 16,
                     'o' => 8,
                     _ => 10,
                 };
                 take(&mut at, &|c, k| {
-                    c.is_digit(radix) || k == 0 && (c == '-' || c == '+')
+                    c.is_digit(radix)
+                        || k == 0 && (c == '-' || c == '+')
+                        || radix == 16 && k == 1 && s[start] == '0' && matches!(c, 'x' | 'X')
                 });
                 let text: String = s[start..at].iter().collect();
                 let text = if radix == 16 {
-                    text.trim_start_matches("0x").to_string()
+                    text.trim_start_matches("0x")
+                        .trim_start_matches("0X")
+                        .to_string()
                 } else {
                     text
                 };
@@ -654,5 +663,21 @@ mod tests {
             unsafe { scan("", f.as_ptr().cast(), false, &mut Args::new(slots.as_ptr())) },
             -1
         );
+    }
+
+    #[test]
+    fn scanning_pointers_and_hex_prefixes() {
+        let (mut p, mut x) = (0u64, 0u32);
+        let slots = [(&raw mut p) as u64, (&raw mut x) as u64];
+        // SAFETY: the pointers match the format.
+        let n = unsafe {
+            scan(
+                "000000014688E110,0x1F",
+                c"%p,%x".as_ptr().cast(),
+                false,
+                &mut Args::new(slots.as_ptr()),
+            )
+        };
+        assert_eq!((n, p, x), (2, 0x1_4688_e110, 0x1f));
     }
 }
