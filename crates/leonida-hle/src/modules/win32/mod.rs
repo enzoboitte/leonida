@@ -23,6 +23,7 @@ mod stdio;
 pub(crate) mod sync;
 mod system;
 mod thread;
+mod xaudio2;
 pub mod xmem;
 
 pub use system::set_command_line;
@@ -403,7 +404,7 @@ pub fn module() -> HleModule {
 pub fn xaudio2() -> HleModule {
     let create = HleExport {
         name: "XAudio2Create",
-        address: misc::XAudio2Create as *const () as usize,
+        address: xaudio2::XAudio2Create as *const () as usize,
     };
     HleModule {
         name: "xaudio2",

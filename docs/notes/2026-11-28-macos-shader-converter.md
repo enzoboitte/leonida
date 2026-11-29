@@ -50,3 +50,12 @@ debug level.
 After these the title loads its archives, signs in the offline user, binds its first
 pipelines and presents frames (256 in one run, 2,361 draws asked, none drawn yet: the
 Metal back end does not draw). It stops next on a check of its own, not looked at yet.
+
+## XAudio2 on macOS
+
+Of the title's images only Bink (movies) imports `xaudio2_9.dll`. `modules/win32/xaudio2.rs`
+replaces the macOS stub that failed `XAudio2Create`: an engine that runs a 10 ms pass on a title
+thread, where started source voices take that much of their queued buffers and the voice and
+engine callbacks run in XAudio2's order. Nothing is heard yet (no CoreAudio output). Tested by
+`source_voices_play_their_buffers_in_time`; not yet seen in a run, since the title stops before
+its first movie.
