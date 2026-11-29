@@ -233,6 +233,7 @@ pub fn run(
         && let Some(surface) = leonida_gpu::metal::Surface::new(&device, 1280, 720)
     {
         let _ = surface.present_clear([0.0, 0.0, 0.0, 1.0], false);
+        leonida_gpu::metal_present::attach(surface.layer());
         match leonida_gpu::metal_window::show("Leonida Legacy", &surface, || !main.is_finished()) {
             // Closing the window ends the title, as quitting one does on a console.
             Ok(true) => {

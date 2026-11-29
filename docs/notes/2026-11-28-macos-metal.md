@@ -67,3 +67,15 @@ closed window ends the title, as quitting one does on a console. `LEONIDA_NO_WIN
 default) runs without one, as the macOS run test does. Run with the stand-in exe under Rosetta 2:
 the window opened and closed with the title, no error. The window shows a black image: the
 title's frames do not reach the surface yet.
+
+## Render targets and presents (2026-11-29)
+
+`metal_present.rs`: a title resource gets a Metal texture (2D, its size and target format) the
+first time a view of it is used; `ClearRenderTargetView` clears it in a render pass, and a
+present draws the plane's texture into the window's layer, scaled, with a small built-in MSL
+pipeline. Run on the M5 under Rosetta 2: the title's first clear and first present reached
+the window (a 3840x2160 RGBA8 target). The title clears only to black (0, 0, 0, 0) in that run,
+so the window stays black until draws run: work runs when it is recorded, not in list order,
+and draws are not translated yet. That is the next part: pipelines from translated shaders
+through the Metal Shader Converter, root signatures and descriptor heaps as argument buffers,
+vertex and index buffers over title memory, textures uploaded and detiled.

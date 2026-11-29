@@ -28,6 +28,8 @@ pub mod metal;
 #[cfg(target_os = "macos")]
 pub mod metal_ir;
 #[cfg(target_os = "macos")]
+pub mod metal_present;
+#[cfg(target_os = "macos")]
 pub mod metal_window;
 pub mod adapter;
 #[cfg(all(windows, feature = "diagnostics"))]
