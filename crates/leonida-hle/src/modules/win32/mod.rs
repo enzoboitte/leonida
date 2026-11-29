@@ -23,6 +23,7 @@ mod stdio;
 pub(crate) mod sync;
 mod system;
 mod thread;
+mod wasapi;
 mod xaudio2;
 pub mod xmem;
 

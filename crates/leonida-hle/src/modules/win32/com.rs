@@ -39,17 +39,25 @@ pub extern "win64" fn CoCreateGuid(out: *mut [u8; 16]) -> i32 {
 /// No COM class is registered on this console.
 #[allow(non_snake_case)]
 pub extern "win64" fn CoCreateInstance(
-    _: *const c_void,
+    class: *const [u8; 16],
     _: *mut c_void,
     _: u32,
     _: *const c_void,
     out: *mut usize,
 ) -> i32 {
+    // SAFETY: the title's class id.
+    let made = (!class.is_null())
+        .then(|| super::wasapi::create(unsafe { &*class }))
+        .flatten();
     if !out.is_null() {
         // SAFETY: the title's out pointer.
-        unsafe { *out = 0 };
+        unsafe { *out = made.unwrap_or(0) };
     }
-    REGDB_E_CLASSNOTREG
+    if made.is_some() {
+        S_OK
+    } else {
+        REGDB_E_CLASSNOTREG
+    }
 }
 
 /// Every thread is in the multithreaded apartment.

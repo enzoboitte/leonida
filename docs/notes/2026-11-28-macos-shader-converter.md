@@ -59,3 +59,19 @@ thread, where started source voices take that much of their queued buffers and t
 engine callbacks run in XAudio2's order. Nothing is heard yet (no CoreAudio output). Tested by
 `source_voices_play_their_buffers_in_time`; not yet seen in a run, since the title stops before
 its first movie.
+
+## The audio stop: WASAPI on macOS
+
+The stop about 9 seconds in (an audio command buffer that never drained) came from the title's
+audio output: it opens its render device through WASAPI (`CoCreateInstance` of the device
+enumerator, `IAudioClient::GetMixFormat`, then `ISpatialAudioClient` and one spatial object
+stream with an event). On Windows the host's WASAPI answers; on macOS `CoCreateInstance` refused
+every class, the stream was never opened, a lock of the audio engine stayed held and the audio
+update ran once. `modules/win32/wasapi.rs` gives one render device, its audio client and the
+spatial client; a started stream's event is set every 10 ms and the title fills its stereo
+static objects. Nothing is heard yet (no CoreAudio output).
+
+Found by sampling the title's threads from a host thread (`thread_get_state`, a thread's game
+id read through its pthread's TSD): the audio thread and another waited on a lock owned by an
+idle job worker. Run after the change, Apple M5, Rosetta 2: no stop in 90 s, the audio update
+past 16,000 frames, 2,048 frames presented (21,504 draws asked, none drawn yet).
