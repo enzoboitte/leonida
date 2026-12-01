@@ -58,14 +58,14 @@ pub const INTERFACES: &[Interface] = &[
 
 type This = *const Object;
 
-extern "system" fn console_id(_: This, size: usize, buffer: *mut u8, used: *mut usize) -> HRESULT {
+extern "win64" fn console_id(_: This, size: usize, buffer: *mut u8, used: *mut usize) -> HRESULT {
     put_string(CONSOLE_ID, size, buffer, used)
 }
-extern "system" fn sandbox_id(_: This, size: usize, buffer: *mut u8, used: *mut usize) -> HRESULT {
+extern "win64" fn sandbox_id(_: This, size: usize, buffer: *mut u8, used: *mut usize) -> HRESULT {
     put_string(SANDBOX, size, buffer, used)
 }
 /// The device id this title sees (titles see different ones).
-extern "system" fn device_id(_: This, size: usize, buffer: *mut u8, used: *mut usize) -> HRESULT {
+extern "win64" fn device_id(_: This, size: usize, buffer: *mut u8, used: *mut usize) -> HRESULT {
     put_string(DEVICE_ID, size, buffer, used)
 }
 
@@ -102,7 +102,7 @@ fn text(s: &str) -> [u8; 64] {
 
 /// A struct this large comes back through the caller's buffer, whose
 /// address is also the return value.
-extern "system" fn analytics_info(_: This, out: *mut AnalyticsInfo) -> *mut AnalyticsInfo {
+extern "win64" fn analytics_info(_: This, out: *mut AnalyticsInfo) -> *mut AnalyticsInfo {
     let info = AnalyticsInfo {
         os: OS,
         hosting_os: OS,
@@ -133,7 +133,7 @@ static ANALYTICS_VTABLE: Methods<4> = Methods([
 /// The device type is not a runtime call: code linked into the title reads
 /// `ConsoleMode` from this key (`RegOpenKeyW`, `RegQueryValueExW`) and
 /// takes a missing value for a PC.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod device_type {
     #![allow(non_snake_case)]
 
@@ -141,8 +141,21 @@ mod device_type {
 
     use leonida_gpu::console::{self, Console};
 
+    #[cfg(windows)]
     use crate::modules::files::host;
     use crate::{HleModule, hle_export};
+
+    /// A host without a registry (macOS): every key and value that is not
+    /// ours is missing, through a function of the same signature.
+    #[cfg(not(windows))]
+    macro_rules! host {
+        ($dll:literal, $name:literal: extern "win64" fn($($arg:ty),* $(,)?) -> u32) => {{
+            extern "win64" fn missing($(_: $arg),*) -> u32 {
+                FILE_NOT_FOUND
+            }
+            missing
+        }};
+    }
 
     type Key = *mut c_void;
     const LOCAL_MACHINE: Key = 0xffff_ffff_8000_0002_u64 as Key;
@@ -196,15 +209,15 @@ mod device_type {
 
     // Our titles import only these registry functions (and `RegOpenKeyExW`
     // below), so no other call can reach the host with our key.
-    pub extern "system" fn RegOpenKeyW(root: Key, sub: *const u16, out: *mut Key) -> u32 {
+    pub extern "win64" fn RegOpenKeyW(root: Key, sub: *const u16, out: *mut Key) -> u32 {
         open(root, sub, out).unwrap_or_else(|| {
-            host!("advapi32.dll", "RegOpenKeyW": extern "system" fn(Key, *const u16, *mut Key) -> u32)(
+            host!("advapi32.dll", "RegOpenKeyW": extern "win64" fn(Key, *const u16, *mut Key) -> u32)(
                 root, sub, out,
             )
         })
     }
 
-    pub extern "system" fn RegOpenKeyExW(
+    pub extern "win64" fn RegOpenKeyExW(
         root: Key,
         sub: *const u16,
         options: u32,
@@ -212,13 +225,13 @@ mod device_type {
         out: *mut Key,
     ) -> u32 {
         open(root, sub, out).unwrap_or_else(|| {
-            host!("advapi32.dll", "RegOpenKeyExW": extern "system" fn(
+            host!("advapi32.dll", "RegOpenKeyExW": extern "win64" fn(
                 Key, *const u16, u32, u32, *mut Key,
             ) -> u32)(root, sub, options, access, out)
         })
     }
 
-    pub extern "system" fn RegQueryValueExW(
+    pub extern "win64" fn RegQueryValueExW(
         key: Key,
         name: *const u16,
         reserved: *mut u32,
@@ -227,7 +240,7 @@ mod device_type {
         size: *mut u32,
     ) -> u32 {
         if key != oem() {
-            return host!("advapi32.dll", "RegQueryValueExW": extern "system" fn(
+            return host!("advapi32.dll", "RegQueryValueExW": extern "win64" fn(
                 Key, *const u16, *mut u32, *mut u32, *mut u8, *mut u32,
             ) -> u32)(key, name, reserved, kind, data, size);
         }
@@ -260,11 +273,11 @@ mod device_type {
         SUCCESS
     }
 
-    pub extern "system" fn RegCloseKey(key: Key) -> u32 {
+    pub extern "win64" fn RegCloseKey(key: Key) -> u32 {
         if key == oem() {
             return SUCCESS;
         }
-        host!("advapi32.dll", "RegCloseKey": extern "system" fn(Key) -> u32)(key)
+        host!("advapi32.dll", "RegCloseKey": extern "win64" fn(Key) -> u32)(key)
     }
 
     pub(crate) fn module() -> HleModule {
@@ -340,6 +353,7 @@ mod device_type {
         }
 
         #[test]
+        #[cfg_attr(not(windows), ignore = "no host registry off Windows: other keys are missing there")]
         fn other_keys_reach_the_host() {
             let mut key = std::ptr::null_mut();
             let path = w(r"Software\Microsoft\Windows NT\CurrentVersion");
@@ -362,7 +376,7 @@ mod device_type {
         }
     }
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) use device_type::module;
 
 #[cfg(test)]
@@ -372,7 +386,7 @@ mod tests {
 
     #[test]
     fn identity_strings_fit_the_documented_sizes() {
-        type Get = extern "system" fn(This, usize, *mut u8, *mut usize) -> HRESULT;
+        type Get = extern "win64" fn(This, usize, *mut u8, *mut usize) -> HRESULT;
         let this: This = &OBJECT;
         let mut buffer = [0u8; 64];
         let mut used = 0;
@@ -386,7 +400,7 @@ mod tests {
 
     #[test]
     fn analytics_info_comes_back_through_the_buffer() {
-        type Get = extern "system" fn(This, *mut AnalyticsInfo) -> *mut AnalyticsInfo;
+        type Get = extern "win64" fn(This, *mut AnalyticsInfo) -> *mut AnalyticsInfo;
         let mut info = std::mem::MaybeUninit::<AnalyticsInfo>::uninit();
         let get = method::<Get>(&ANALYTICS_OBJECT, 0x18);
         let back = get(&ANALYTICS_OBJECT, info.as_mut_ptr());
